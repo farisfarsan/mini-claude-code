@@ -9,8 +9,9 @@ The point of this project wasn't the LLM. It was understanding how agentic syste
 
 ## What it does
 
-- **Tool-use loop** — the agent calls the model, which requests tools (bash, read, write, edit); the host executes them and feeds results back, looping until the task is done.
-- **Four tools** — `run_bash`, `read_file`, `write_file`, and `str_replace` (surgical single-match editing).
+- **Tool-use loop** — the agent calls the model, which requests tools; the host executes them and feeds results back, looping until the task is done.
+- **Seven tools** — `run_bash`, `read_file`, `write_file`, `str_replace` (surgical single-match editing), `multi_edit` (several edits to one file, applied in order, all-or-nothing), `list_files` (explore the workspace, skipping noise like `.git`/`__pycache__`), and `search_files` (grep-style content search returning `path:line:text`).
+- **Permission prompts (human-in-the-loop)** — destructive tools (`run_bash`, `write_file`, `str_replace`, `multi_edit`) ask before they run: `[Y]es / [n]o / [a]lways this session`. Read-only tools pass through, and an "always" choice is remembered for the rest of the session.
 - **Docker sandboxing** — every bash command runs in a disposable `python:3.11-alpine` container with no network, a read-only root filesystem, memory/CPU/PID caps, and only the workspace bind-mounted as writable. The agent cannot touch the host filesystem.
 - **Tool-result truncation** — large outputs are trimmed head-and-tail (not just the first N chars) so the important parts at both ends survive.
 - **Token counting + cost** — running token and cost estimate per turn via tiktoken.
@@ -65,10 +66,20 @@ you > in sample.py, replace "return" with "yield"
 ai  > Replaced both occurrences with precise, unique edits.
 ```
 
+**Permission prompt before a destructive action**
+
+```
+you > delete every .log file in the workspace
+→ calling run_bash({'command': 'rm *.log'})
+  Allow? [Y]es / [n]o / [a]lways this session: n
+  ✗ denied by user
+ai  > Okay, I won't delete anything. Let me know if you change your mind.
+```
+
 **Resume across a restart**
 
 ```
-$ uv run cli.py --resume 20260608-092331
+$ uv run main.py --resume 20260608-092331
 Resumed session: 20260608-092331
 you > what's my favorite color?
 ai  > Your favorite color is teal.
@@ -84,10 +95,10 @@ user input
    ▼
 ┌─────────────────────────────────────────────┐
 │  agent loop                                  │
-│   call model ──▶ tool calls? ──yes──▶ run    │
-│        ▲                              tool   │
-│        │                               │     │
-│        └────── feed result back ◀──────┘     │
+│   call model ──▶ tool calls? ──yes──▶ ask?   │
+│        ▲                              │ run   │
+│        │                              │ tool  │
+│        └────── feed result back ◀─────┘      │
 │   no tool calls ──▶ final answer ──▶ exit    │
 └─────────────────────────────────────────────┘
    │
