@@ -35,13 +35,15 @@ def main() -> None:
 
     usage = {"input": 0, "output": 0}
 
-    console.print(Panel("Mini Claude Code — v0.6  (type 'exit' to quit)", style="bold green"))
+    console.print(Panel("Mini Claude Code — v1.0  (type 'exit' to quit)", style="bold green"))
 
     while True:
         user_input = console.input("[bold cyan]you > [/bold cyan]")
         if user_input.strip().lower() in ("exit", "quit"):
             console.print("[dim]bye[/dim]")
             break
+        if not user_input.strip():
+            continue  # ignore blank lines instead of sending an empty turn to the model
 
         messages.append({"role": "user", "content": user_input})
         messages = run_turn(session_id, messages, usage)
