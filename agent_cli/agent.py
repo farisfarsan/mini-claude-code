@@ -45,21 +45,79 @@ def check_permission(fn_name: str, approvals: set, ask) -> bool:
     return True  # default (y / yes / Enter) = allow once
 
 
+def stream_response(messages: list):
+    """Call the model with streaming on.
+
+    Prints assistant text token-by-token as it arrives, while reassembling
+    tool calls (whose name/arguments are delivered in fragments) and the usage
+    block (sent in a final chunk thanks to ``include_usage``). Returns the
+    reconstructed assistant message as a dict plus the usage object, so the
+    caller works the same whether or not the turn produced tool calls.
+    """
+    stream = client.chat.completions.create(
+        model="gpt-4o-mini",
+        messages=messages,
+        tools=TOOL_SCHEMAS,
+        tool_choice="auto",
+        stream=True,
+        stream_options={"include_usage": True},
+    )
+
+    content_parts: list[str] = []
+    tool_calls: dict[int, dict] = {}  # index -> {id, name, arguments}
+    response_usage = None
+    printed_prefix = False
+
+    for chunk in stream:
+        if chunk.usage is not None:
+            response_usage = chunk.usage
+        if not chunk.choices:  # the usage-only chunk carries no choices
+            continue
+        delta = chunk.choices[0].delta
+
+        if delta.content:
+            if not printed_prefix:
+                console.print("[bold magenta]ai  > [/bold magenta]", end="")
+                printed_prefix = True
+            console.print(delta.content, end="", markup=False, highlight=False)
+            content_parts.append(delta.content)
+
+        for tc in delta.tool_calls or []:
+            slot = tool_calls.setdefault(
+                tc.index, {"id": None, "name": "", "arguments": ""}
+            )
+            if tc.id:
+                slot["id"] = tc.id
+            if tc.function and tc.function.name:
+                slot["name"] += tc.function.name
+            if tc.function and tc.function.arguments:
+                slot["arguments"] += tc.function.arguments
+
+    if printed_prefix:
+        console.print()  # close the streamed line with a newline
+
+    assistant_msg: dict = {"role": "assistant", "content": "".join(content_parts) or None}
+    if tool_calls:
+        assistant_msg["tool_calls"] = [
+            {
+                "id": slot["id"],
+                "type": "function",
+                "function": {"name": slot["name"], "arguments": slot["arguments"]},
+            }
+            for _, slot in sorted(tool_calls.items())
+        ]
+    return assistant_msg, response_usage
+
+
 def run_turn(session_id: str, messages: list, usage: dict) -> list:
     for _ in range(MAX_LOOP_ITERATIONS):
-        response = client.chat.completions.create(
-            model="gpt-4o-mini",
-            messages=messages,
-            tools=TOOL_SCHEMAS,
-            tool_choice="auto",
-        )
-        msg = response.choices[0].message
+        msg, response_usage = stream_response(messages)
 
-        if msg.tool_calls:
+        if msg.get("tool_calls"):
             messages.append(msg)
-            for tool_call in msg.tool_calls:
-                fn_name = tool_call.function.name
-                fn_args = json.loads(tool_call.function.arguments)
+            for tool_call in msg["tool_calls"]:
+                fn_name = tool_call["function"]["name"]
+                fn_args = json.loads(tool_call["function"]["arguments"])
                 console.print(f"[yellow]→ calling {fn_name}({fn_args})[/yellow]")
 
                 allowed = check_permission(
@@ -73,7 +131,7 @@ def run_turn(session_id: str, messages: list, usage: dict) -> list:
                     console.print("[red]  ✗ denied by user[/red]")
                     messages.append({
                         "role": "tool",
-                        "tool_call_id": tool_call.id,
+                        "tool_call_id": tool_call["id"],
                         "content": (
                             "DENIED by the user. Do not retry this exact action; "
                             "ask how to proceed or try a different approach."
@@ -92,16 +150,16 @@ def run_turn(session_id: str, messages: list, usage: dict) -> list:
                 )
                 messages.append({
                     "role": "tool",
-                    "tool_call_id": tool_call.id,
+                    "tool_call_id": tool_call["id"],
                     "content": truncate_result(result),
                 })
             continue
 
-        console.print(f"[bold magenta]ai  > [/bold magenta]{msg.content}")
-        messages.append({"role": "assistant", "content": msg.content})
+        # The final answer was already streamed to the screen above.
+        messages.append({"role": "assistant", "content": msg["content"]})
 
-        input_toks = response.usage.prompt_tokens
-        output_toks = response.usage.completion_tokens
+        input_toks = response_usage.prompt_tokens
+        output_toks = response_usage.completion_tokens
         usage["input"] += input_toks
         usage["output"] += output_toks
 
