@@ -18,6 +18,9 @@ The point of this project wasn't the LLM. It was understanding how agentic syste
 - **Context compaction** — at 80% of the context limit, the conversation is summarized and restarted from the summary, enabling arbitrarily long sessions.
 - **Loop cap** — a hard bound on inner-loop iterations prevents runaway execution.
 - **Session persistence** — every turn is saved to disk; `--resume` continues an earlier session, `--list-sessions` shows saved ones.
+- **Plan mode** — toggle `/plan` and the agent proposes a numbered plan and waits for approval before touching anything.
+- **Subagent dispatch** — `spawn_subagent` delegates a subtask to a fresh agent with its own context window; only its final summary returns, keeping the parent's context clean.
+- **MCP integration** — connects to external [Model Context Protocol](#mcp-model-context-protocol) servers listed in `.mcp.json` and registers their tools dynamically, including a bundled `git_helper` server.
 
 ## Install
 
@@ -83,6 +86,54 @@ $ uv run main.py --resume 20260608-092331
 Resumed session: 20260608-092331
 you > what's my favorite color?
 ai  > Your favorite color is teal.
+```
+
+**Delegating to a subagent (separate context)**
+
+```
+you > summarize what each .py file in the workspace does
+→ calling spawn_subagent({'task': 'Summarize each .py file...'})
+  ↳ subagent started: Summarize each .py file...
+    subagent → list_files
+    subagent → read_file        # the noisy reads stay in the subagent
+  ↳ subagent finished
+ai  > calc.py adds/subtracts · fizzbuzz.py runs FizzBuzz · primes.py prints primes
+```
+
+**Using a tool from an MCP server**
+
+```
+you > use git_helper to show the last 2 commits and the branch status
+→ calling mcp__git_helper__git_log({'count': 2})
+→ calling mcp__git_helper__git_status({})
+ai  > Last 2 commits: … · Branch: main, 3 files modified.
+```
+
+## MCP (Model Context Protocol)
+
+The agent can pull in tools from external **MCP servers** at startup, on top of
+its built-ins. Servers are listed in `.mcp.json` (the same format Claude uses):
+
+```json
+{
+  "mcpServers": {
+    "git_helper": { "command": "python", "args": ["mcp_servers/git_helper.py"] }
+  }
+}
+```
+
+On launch the agent connects to each server over stdio, asks what tools it
+offers, and registers them as `mcp__<server>__<tool>` — indistinguishable from a
+built-in to the loop. A server that fails to start is reported and skipped.
+
+This repo ships its own server, [`mcp_servers/git_helper.py`](mcp_servers/git_helper.py),
+exposing read-only `git_status` / `git_log` / `git_diff` / `git_blame`. Point the
+agent at **any** MCP server by adding an entry — e.g. the official filesystem
+server:
+
+```json
+"filesystem": { "command": "npx",
+  "args": ["-y", "@modelcontextprotocol/server-filesystem", "/path/to/dir"] }
 ```
 
 ## Architecture

@@ -10,6 +10,7 @@ from rich.console import Console
 from rich.panel import Panel
 
 from agent_cli.agent import SYSTEM_PROMPT, run_turn
+from agent_cli.mcp_client import load_mcp_tools
 from agent_cli.session import list_sessions, load_session
 
 console = Console()
@@ -34,6 +35,10 @@ def main() -> None:
         console.print(f"[dim]New session: {session_id}[/dim]")
 
     usage = {"input": 0, "output": 0}
+
+    # Pull in any tools exposed by MCP servers listed in .mcp.json. Done before
+    # the loop so they're part of the tool set on the very first turn.
+    load_mcp_tools(console=console)
 
     console.print(Panel("Mini Claude Code — v1.0  (type 'exit' to quit)", style="bold green"))
 

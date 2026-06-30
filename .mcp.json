@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "git_helper": {
+      "command": "python",
+      "args": ["mcp_servers/git_helper.py"]
+    }
+  }
+}

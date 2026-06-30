@@ -1,10 +1,11 @@
 [project]
 name = "agent-cli"
-version = "1.0.0"
+version = "1.3.0"
 description = "A minimal AI coding agent built from scratch — tool-use loop, Docker sandboxing, and context management without frameworks."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+    "mcp>=1.28.1",
     "openai>=2.41.0",
     "python-dotenv>=1.2.2",
     "rich>=15.0.0",
