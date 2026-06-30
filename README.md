@@ -22,6 +22,7 @@ The point of this project wasn't the LLM. It was understanding how agentic syste
 - **Plan mode** — toggle `/plan` and the agent proposes a numbered plan and waits for approval before touching anything.
 - **Subagent dispatch** — `spawn_subagent` delegates a subtask to a fresh agent with its own context window; only its final summary returns, keeping the parent's context clean.
 - **MCP integration** — connects to external [Model Context Protocol](#mcp-model-context-protocol) servers listed in `.mcp.json` and registers their tools dynamically, including a bundled `git_helper` server.
+- **Provider-agnostic** — one `LLMClient` abstraction, swappable with `--provider openai|groq`; the agent loop is identical across backends.
 
 ## Install
 
@@ -44,9 +45,29 @@ Docker must be installed and running (used for bash sandboxing).
 
 ```bash
 uv run main.py                          # start a new session
+uv run main.py --provider groq          # use Groq instead of OpenAI
 uv run main.py --list-sessions          # show saved sessions
 uv run main.py --resume 20260608-092331 # resume a saved session
 ```
+
+## Providers
+
+The agent is **provider-agnostic**. A single `LLMClient` base class
+([`agent_cli/llm.py`](agent_cli/llm.py)) defines one method the loop calls —
+`create()` — and a subclass per provider configures the endpoint, model, and
+pricing. Switching is a flag:
+
+```bash
+uv run main.py                  # OpenAI (default), needs OPENAI_API_KEY
+uv run main.py --provider groq  # Groq, needs GROQ_API_KEY
+```
+
+Both providers speak the OpenAI chat-completions format (Groq exposes an
+OpenAI-compatible endpoint), so the same tool schemas work unchanged — only the
+base URL, key, and model differ. If `--provider` is omitted, the agent picks
+whichever provider has a key configured. Add a provider with a different API
+(e.g. Anthropic) by writing one more subclass that translates inside `create()`;
+the loop never changes.
 
 ## Example sessions
 

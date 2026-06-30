@@ -1,4 +1,5 @@
-from agent_cli.config import MODEL, encoding, CONTEXT_LIMIT, COMPACT_THRESHOLD
+from agent_cli import llm
+from agent_cli.config import encoding, CONTEXT_LIMIT, COMPACT_THRESHOLD
 
 
 def count_tokens(messages: list) -> int:
@@ -15,7 +16,7 @@ def should_compact(messages: list) -> bool:
     return count_tokens(messages) > CONTEXT_LIMIT * COMPACT_THRESHOLD and len(messages) > 4
 
 
-def compact_history(messages: list, client, usage: dict, console) -> list:
+def compact_history(messages: list, usage: dict, console) -> list:
     system_msg = messages[0]
 
     convo_text = ""
@@ -35,8 +36,7 @@ def compact_history(messages: list, client, usage: dict, console) -> list:
 
     console.print("[bold yellow]⟳ context near limit — compacting conversation...[/bold yellow]")
 
-    resp = client.chat.completions.create(
-        model=MODEL,
+    resp = llm.get().create(
         messages=[
             {
                 "role": "system",

@@ -1,14 +1,12 @@
 import json
 
-from openai import OpenAI
 from rich.console import Console
 
-from agent_cli.config import MODEL
+from agent_cli import llm
 from agent_cli.retry import call_with_retries
 from agent_cli.tools import TOOL_MAP, TOOL_SCHEMAS, truncate_result
 
 console = Console()
-_client = OpenAI()
 
 # Subagents get a tighter leash than the parent: fewer steps, because they
 # exist to finish ONE focused task, not to hold a long conversation.
@@ -49,11 +47,11 @@ def run_subagent(task: str, tools: list | None = None) -> str:
     console.print(f"[blue]  ↳ subagent started:[/blue] [dim]{task[:80]}[/dim]")
 
     for _ in range(SUBAGENT_MAX_ITERATIONS):
-        kwargs = {"model": MODEL, "messages": messages}
+        kwargs = {"messages": messages}  # the active provider's model is injected by create()
         if schemas:
             kwargs["tools"] = schemas
             kwargs["tool_choice"] = "auto"
-        response = call_with_retries(lambda: _client.chat.completions.create(**kwargs))
+        response = call_with_retries(lambda: llm.get().create(**kwargs))
         msg = response.choices[0].message
 
         # No tool calls means the model is done — this text is the report home.

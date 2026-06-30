@@ -1,17 +1,15 @@
 import json
 import os
 
-from openai import OpenAI
 from rich.console import Console
 
-from agent_cli.config import MODEL, PRICE_INPUT_PER_1M, PRICE_OUTPUT_PER_1M
+from agent_cli import llm
 from agent_cli.context import compact_history, count_tokens, should_compact
 from agent_cli.retry import call_with_retries
 from agent_cli.session import save_session
 from agent_cli.tools import TOOL_MAP, TOOL_SCHEMAS, truncate_result
 
 console = Console()
-client = OpenAI()
 
 _PROMPT_PATH = os.path.join(os.path.dirname(__file__), "..", "prompts", "system.md")
 with open(_PROMPT_PATH) as _f:
@@ -108,8 +106,7 @@ def stream_response(messages: list):
     # Retry the request itself (rate limits, timeouts) before we start reading
     # the stream — once tokens are flowing it's too late to transparently retry.
     stream = call_with_retries(
-        lambda: client.chat.completions.create(
-            model=MODEL,
+        lambda: llm.get().create(
             messages=messages,
             tools=TOOL_SCHEMAS,
             tool_choice="auto",
@@ -270,9 +267,10 @@ def run_turn(session_id: str, messages: list, usage: dict) -> list:
         # The final answer was already streamed to the screen above.
         messages.append({"role": "assistant", "content": msg["content"]})
 
+        backend = llm.get()
         cost = (
-            usage["input"] / 1_000_000 * PRICE_INPUT_PER_1M
-            + usage["output"] / 1_000_000 * PRICE_OUTPUT_PER_1M
+            usage["input"] / 1_000_000 * backend.price_input_per_1m
+            + usage["output"] / 1_000_000 * backend.price_output_per_1m
         )
         console.print(
             f"[dim]  tokens this turn: ~{turn_input} in / {turn_output} out | "
@@ -281,7 +279,7 @@ def run_turn(session_id: str, messages: list, usage: dict) -> list:
 
         if should_compact(messages):
             before = count_tokens(messages)
-            messages = compact_history(messages, client, usage, console)
+            messages = compact_history(messages, usage, console)
             after = count_tokens(messages)
             console.print(f"[green]  compacted: {before} → {after} tokens[/green]")
 
