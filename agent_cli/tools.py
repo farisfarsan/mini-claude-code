@@ -238,6 +238,21 @@ def search_files(
                 continue
     return "\n".join(results) if results else f"No matches for '{pattern}'."
 
+def spawn_subagent(task: str, tools: list | None = None) -> str:
+    """Delegate one self-contained task to a fresh subagent and return only its
+    final answer. The subagent runs its own loop with a separate context window,
+    so its noisy intermediate tool calls never land in the parent's history.
+    Imported lazily to avoid a tools <-> subagent import cycle at startup."""
+    from agent_cli.subagent import run_subagent
+    return run_subagent(task, tools)
+
+
+def present_plan(plan: str) -> str:
+    """Surface a plan to the user. This is a no-op on the filesystem —
+    the actual approval gate is handled in the agent loop, which intercepts
+    this tool call before it runs. The return value here is only a fallback."""
+    return "Plan presented to user."
+
 
 TOOL_SCHEMAS = [
     {
@@ -376,6 +391,70 @@ TOOL_SCHEMAS = [
             },
         },
     },
+
+    {
+        "type": "function",
+        "function": {
+            "name": "spawn_subagent",
+            "description": (
+                "Delegate a self-contained subtask to a fresh subagent that has its OWN "
+                "separate context window. Use this for noisy, exploratory work — e.g. "
+                "'summarize each .py file in src/' or 'find everywhere the database URL is "
+                "configured' — so the verbose intermediate steps don't clutter your own "
+                "context. The subagent runs autonomously and returns ONLY a final summary "
+                "string; you never see its intermediate tool calls, and it cannot spawn "
+                "further subagents. Give it one clear, complete task with all the context "
+                "it needs, since it cannot see this conversation."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "task": {
+                        "type": "string",
+                        "description": (
+                            "The complete, self-contained task for the subagent. It cannot "
+                            "see this conversation, so include every detail it needs."
+                        ),
+                    },
+                    "tools": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": (
+                            "Optional tool names the subagent may use, e.g. "
+                            "['read_file','list_files','search_files']. Defaults to read-only "
+                            "exploration tools."
+                        ),
+                    },
+                },
+                "required": ["task"],
+            },
+        },
+    },
+
+    {
+        "type": "function",
+        "function": {
+            "name": "present_plan",
+            "description": (
+                "Present a step-by-step plan to the user for approval BEFORE making any "
+                "changes. Use this when plan mode is on, or whenever a task is non-trivial. "
+                "Describe what you intend to do — files you'll create or edit, commands "
+                "you'll run, and the order. Do NOT make any changes in the same turn; wait "
+                "for the user to approve."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "plan": {
+                        "type": "string",
+                        "description": "The full plan as numbered steps, in markdown.",
+                    },
+                },
+                "required": ["plan"],
+            },
+        },
+    },
+
 ]
 
 TOOL_MAP = {
@@ -386,4 +465,6 @@ TOOL_MAP = {
     "multi_edit": multi_edit,
     "list_files": list_files,
     "search_files": search_files,
+    "spawn_subagent": spawn_subagent,
+    "present_plan": present_plan,
 }

@@ -37,15 +37,31 @@ def main() -> None:
 
     console.print(Panel("Mini Claude Code — v1.0  (type 'exit' to quit)", style="bold green"))
 
+    plan_mode = False
+
     while True:
         user_input = console.input("[bold cyan]you > [/bold cyan]")
         if user_input.strip().lower() in ("exit", "quit"):
             console.print("[dim]bye[/dim]")
             break
         if not user_input.strip():
+            console.print()  # drop to a fresh line so the next prompt isn't glued on
             continue  # ignore blank lines instead of sending an empty turn to the model
 
-        messages.append({"role": "user", "content": user_input})
+        if user_input.strip().lower() == "/plan":
+            plan_mode = not plan_mode
+            state = "ON" if plan_mode else "OFF"
+            console.print(f"[bold cyan]Plan mode {state}[/bold cyan]")
+            continue
+
+        content = user_input
+        if plan_mode:
+            content = (
+                "[PLAN MODE ON] Before doing anything, call present_plan with a "
+                "step-by-step plan and wait for approval. Do not edit files or run "
+                "commands until the plan is approved.\n\n" + user_input
+            )
+        messages.append({"role": "user", "content": content})
         messages = run_turn(session_id, messages, usage)
 
 
