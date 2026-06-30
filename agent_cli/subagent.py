@@ -4,6 +4,7 @@ from openai import OpenAI
 from rich.console import Console
 
 from agent_cli.config import MODEL
+from agent_cli.retry import call_with_retries
 from agent_cli.tools import TOOL_MAP, TOOL_SCHEMAS, truncate_result
 
 console = Console()
@@ -52,7 +53,7 @@ def run_subagent(task: str, tools: list | None = None) -> str:
         if schemas:
             kwargs["tools"] = schemas
             kwargs["tool_choice"] = "auto"
-        response = _client.chat.completions.create(**kwargs)
+        response = call_with_retries(lambda: _client.chat.completions.create(**kwargs))
         msg = response.choices[0].message
 
         # No tool calls means the model is done — this text is the report home.

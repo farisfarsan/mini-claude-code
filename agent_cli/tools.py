@@ -1,11 +1,66 @@
+import atexit
 import os
 import re
 import shutil
+import signal
 import subprocess
+import sys
+import uuid
 
 from agent_cli.config import WORKSPACE, MAX_TOOL_RESULT_CHARS
 
 os.makedirs(WORKSPACE, exist_ok=True)
+
+# --- bash sandbox timeout & container cleanup ----------------------------------
+# subprocess.run's timeout only kills the *docker client* process; the container
+# keeps running on the daemon, so a naive timeout leaks a container every time.
+# The fix: name each container, and when the timeout fires `docker kill` it by
+# name (and clean any survivors on exit via the hooks below). The subprocess
+# timeout is therefore the real limit.
+DOCKER_TIMEOUT = 30
+
+# Names of containers we've launched and not yet seen finish. If the agent is
+# killed mid-command, the atexit/SIGTERM hooks below `docker kill` whatever is
+# still in here so we don't leak orphaned containers.
+_running_containers: set[str] = set()
+
+
+def _kill_container(name: str) -> None:
+    """Best-effort force-removal of one container; never raises."""
+    try:
+        subprocess.run(
+            ["docker", "kill", name],
+            capture_output=True, text=True, timeout=10,
+        )
+    except Exception:  # noqa: BLE001 — cleanup must not crash on its own failure
+        pass
+
+
+def _cleanup_containers(*_args) -> None:
+    for name in list(_running_containers):
+        _kill_container(name)
+        _running_containers.discard(name)
+
+
+def _install_cleanup_hooks() -> None:
+    """Run cleanup on normal exit (atexit) and on SIGTERM (e.g. `kill <pid>`),
+    so neither a clean quit nor an external kill leaves a container running.
+    SIGINT/Ctrl-C is left to Python's default so the interactive prompt still
+    behaves; atexit still fires on the way out."""
+    atexit.register(_cleanup_containers)
+
+    def _on_sigterm(signum, frame):
+        _cleanup_containers()
+        sys.exit(128 + signum)
+
+    try:
+        signal.signal(signal.SIGTERM, _on_sigterm)
+    except (ValueError, OSError):
+        # Not in the main thread (e.g. some test runners) — atexit still covers us.
+        pass
+
+
+_install_cleanup_hooks()
 
 # Directories we never want to list or search through — noise for the agent.
 _IGNORE_DIRS = {
@@ -59,22 +114,33 @@ def read_file(path: str) -> str:
 
 
 def run_bash(command: str) -> str:
+    # Unique name so the cleanup hooks can target this exact container.
+    name = f"agentcli-{uuid.uuid4().hex[:12]}"
     docker_cmd = [
         "docker", "run", "--rm",
+        "--name", name,
         "--network=none",
         "-v", f"{WORKSPACE}:/work",
         "-w", "/work",
         "python:3.11-alpine",
         "sh", "-c", command,
     ]
+    _running_containers.add(name)
     try:
-        result = subprocess.run(docker_cmd, capture_output=True, text=True, timeout=30)
+        result = subprocess.run(
+            docker_cmd, capture_output=True, text=True, timeout=DOCKER_TIMEOUT,
+        )
         output = result.stdout + result.stderr
         return output if output else "(no output)"
     except subprocess.TimeoutExpired:
-        return "ERROR: command timed out after 30 seconds."
+        # The client was killed but the container is still running on the
+        # daemon — force-kill it by name so it doesn't outlive the command.
+        _kill_container(name)
+        return f"ERROR: command timed out after {DOCKER_TIMEOUT} seconds."
     except FileNotFoundError:
         return "ERROR: Docker is not installed or not found in PATH."
+    finally:
+        _running_containers.discard(name)
 
 
 def _apply_edit(content: str, old_str: str, new_str: str, replace_all: bool, idx: int) -> str:

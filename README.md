@@ -17,6 +17,7 @@ The point of this project wasn't the LLM. It was understanding how agentic syste
 - **Token counting + cost** — running token and cost estimate per turn via tiktoken.
 - **Context compaction** — at 80% of the context limit, the conversation is summarized and restarted from the summary, enabling arbitrarily long sessions.
 - **Loop cap** — a hard bound on inner-loop iterations prevents runaway execution.
+- **Resilient to failures** — transient API errors (rate limits, timeouts, 5xx) are retried with exponential backoff; a hung bash command is killed at the timeout and its container force-removed; `atexit`/SIGTERM hooks clean up so a killed agent never leaves an orphan container.
 - **Session persistence** — every turn is saved to disk; `--resume` continues an earlier session, `--list-sessions` shows saved ones.
 - **Plan mode** — toggle `/plan` and the agent proposes a numbered plan and waits for approval before touching anything.
 - **Subagent dispatch** — `spawn_subagent` delegates a subtask to a fresh agent with its own context window; only its final summary returns, keeping the parent's context clean.

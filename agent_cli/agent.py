@@ -6,6 +6,7 @@ from rich.console import Console
 
 from agent_cli.config import MODEL, PRICE_INPUT_PER_1M, PRICE_OUTPUT_PER_1M
 from agent_cli.context import compact_history, count_tokens, should_compact
+from agent_cli.retry import call_with_retries
 from agent_cli.session import save_session
 from agent_cli.tools import TOOL_MAP, TOOL_SCHEMAS, truncate_result
 
@@ -104,13 +105,18 @@ def stream_response(messages: list):
     reconstructed assistant message as a dict plus the usage object, so the
     caller works the same whether or not the turn produced tool calls.
     """
-    stream = client.chat.completions.create(
-        model=MODEL,
-        messages=messages,
-        tools=TOOL_SCHEMAS,
-        tool_choice="auto",
-        stream=True,
-        stream_options={"include_usage": True},
+    # Retry the request itself (rate limits, timeouts) before we start reading
+    # the stream — once tokens are flowing it's too late to transparently retry.
+    stream = call_with_retries(
+        lambda: client.chat.completions.create(
+            model=MODEL,
+            messages=messages,
+            tools=TOOL_SCHEMAS,
+            tool_choice="auto",
+            stream=True,
+            stream_options={"include_usage": True},
+        ),
+        console=console,
     )
 
     content_parts: list[str] = []
