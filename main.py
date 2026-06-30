@@ -10,7 +10,7 @@ load_dotenv()
 from rich.console import Console
 from rich.panel import Panel
 
-from agent_cli import llm
+from agent_cli import __version__, llm
 from agent_cli.agent import SYSTEM_PROMPT, run_turn
 from agent_cli.mcp_client import load_mcp_tools
 from agent_cli.session import list_sessions, load_session
@@ -69,7 +69,7 @@ def main() -> None:
     # the loop so they're part of the tool set on the very first turn.
     load_mcp_tools(console=console)
 
-    console.print(Panel("Mini Claude Code — v1.0  (type 'exit' to quit)", style="bold green"))
+    console.print(Panel(f"Mini Claude Code — v{__version__}  (type 'exit' to quit)", style="bold green"))
     console.print(f"[dim]Provider: {backend.describe()}[/dim]")
 
     plan_mode = False

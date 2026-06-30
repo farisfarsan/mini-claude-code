@@ -1,6 +1,6 @@
 [project]
 name = "agent-cli"
-version = "1.5.0"
+version = "2.0.0"
 description = "A minimal AI coding agent built from scratch — tool-use loop, Docker sandboxing, and context management without frameworks."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -16,3 +16,7 @@ dependencies = [
 dev = [
     "pytest>=8.0.0",
 ]
+
+[tool.pytest.ini_options]
+# only our suite — never the throwaway files the agent writes under workspace/
+testpaths = ["tests"]

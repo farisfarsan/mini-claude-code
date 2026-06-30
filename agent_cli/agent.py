@@ -1,6 +1,7 @@
 import json
 import os
 
+from openai import APIError
 from rich.console import Console
 
 from agent_cli import llm
@@ -16,6 +17,10 @@ with open(_PROMPT_PATH) as _f:
     SYSTEM_PROMPT = _f.read().strip()
 
 MAX_LOOP_ITERATIONS = 15
+
+# How many times to re-request a turn if the provider errors mid-stream
+# (e.g. a malformed tool call) — these are usually transient.
+STREAM_RETRIES = 3
 
 # Tools that can change the system — these prompt the user before running.
 # Read-only tools (read_file, list_files, search_files) are never gated.
@@ -173,7 +178,23 @@ def run_turn(session_id: str, messages: list, usage: dict) -> list:
     turn_input = 0
     turn_output = 0
     for _ in range(MAX_LOOP_ITERATIONS):
-        msg, response_usage = stream_response(messages)
+        # Errors raised while *reading* the stream (e.g. a provider emitting a
+        # malformed tool call) land past the retry that guards the initial
+        # request. These are usually transient model-output noise, so re-request
+        # a few times before giving up; only surface the error if it persists,
+        # ending the turn cleanly instead of crashing.
+        msg = response_usage = None
+        for attempt in range(STREAM_RETRIES):
+            try:
+                msg, response_usage = stream_response(messages)
+                break
+            except APIError as e:
+                if attempt < STREAM_RETRIES - 1:
+                    console.print("[dim yellow]  …model hiccup, retrying[/dim yellow]")
+                    continue
+                console.print(f"\n[red]  ✗ model error: {getattr(e, 'message', e)}[/red]")
+                save_session(session_id, messages)
+                return messages
 
         # Count every model call, including tool-calling rounds — otherwise a
         # multi-step turn reports only the tokens of its final reply.

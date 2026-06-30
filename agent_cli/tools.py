@@ -119,8 +119,13 @@ def run_bash(command: str) -> str:
     docker_cmd = [
         "docker", "run", "--rm",
         "--name", name,
-        "--network=none",
-        "-v", f"{WORKSPACE}:/work",
+        "--network=none",            # no network egress
+        "--read-only",               # root filesystem is immutable...
+        "--tmpfs=/tmp",              # ...except a throwaway /tmp
+        "--memory=256m",             # cap RAM
+        "--pids-limit=128",          # cap processes (fork-bomb guard)
+        "--cpus=1",                  # cap CPU
+        "-v", f"{WORKSPACE}:/work",  # only the workspace is writable
         "-w", "/work",
         "python:3.11-alpine",
         "sh", "-c", command,

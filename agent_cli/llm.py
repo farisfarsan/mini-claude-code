@@ -71,12 +71,13 @@ class GroqClient(LLMClient):
             raise RuntimeError(
                 "GROQ_API_KEY is not set — add it to your .env to use --provider groq."
             )
-        # Pricing is approximate (override the model with GROQ_MODEL if the
-        # default isn't available on your account). llama-3.3-70b supports tools.
+        # Default to gpt-oss-120b: it follows the OpenAI tool-call format
+        # reliably, whereas some Groq-hosted models emit malformed tool calls.
+        # Pricing is approximate; override the model with GROQ_MODEL if needed.
         super().__init__(
-            os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile"),
-            price_input_per_1m=0.59,
-            price_output_per_1m=0.79,
+            os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"),
+            price_input_per_1m=0.15,
+            price_output_per_1m=0.75,
             api_key=key,
             base_url=self.BASE_URL,
         )

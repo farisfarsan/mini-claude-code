@@ -4,13 +4,14 @@ A command-line AI agent built from scratch in Python — no LangChain, no framew
 
 The point of this project wasn't the LLM. It was understanding how agentic systems actually work underneath the abstractions: the tool-call loop, context management, sandboxing, and the failure modes you only discover by building one.
 
-<!-- TODO: record a 30-second demo and embed it here -->
-<!-- ![demo](docs/demo.gif) -->
+![demo](docs/demo.gif)
+
+*One session on Groq (`--provider` selects the backend): **plan mode** proposes a plan and waits for approval before writing files, a **subagent** summarizes the project in its own context window, and a tool from a custom **MCP server** reports git status.*
 
 ## What it does
 
 - **Tool-use loop** — the agent calls the model, which requests tools; the host executes them and feeds results back, looping until the task is done.
-- **Seven tools** — `run_bash`, `read_file`, `write_file`, `str_replace` (surgical single-match editing), `multi_edit` (several edits to one file, applied in order, all-or-nothing), `list_files` (explore the workspace, skipping noise like `.git`/`__pycache__`), and `search_files` (grep-style content search returning `path:line:text`).
+- **Seven core tools** — `run_bash`, `read_file`, `write_file`, `str_replace` (surgical single-match editing), `multi_edit` (several edits to one file, applied in order, all-or-nothing), `list_files` (explore the workspace, skipping noise like `.git`/`__pycache__`), and `search_files` (grep-style content search returning `path:line:text`) — plus `spawn_subagent`, `present_plan`, and any tools pulled in from MCP servers.
 - **Permission prompts (human-in-the-loop)** — destructive tools (`run_bash`, `write_file`, `str_replace`, `multi_edit`) ask before they run: `[Y]es / [n]o / [a]lways this session`. Read-only tools pass through, and an "always" choice is remembered for the rest of the session.
 - **Docker sandboxing** — every bash command runs in a disposable `python:3.11-alpine` container with no network, a read-only root filesystem, memory/CPU/PID caps, and only the workspace bind-mounted as writable. The agent cannot touch the host filesystem.
 - **Tool-result truncation** — large outputs are trimmed head-and-tail (not just the first N chars) so the important parts at both ends survive.
@@ -24,30 +25,57 @@ The point of this project wasn't the LLM. It was understanding how agentic syste
 - **MCP integration** — connects to external [Model Context Protocol](#mcp-model-context-protocol) servers listed in `.mcp.json` and registers their tools dynamically, including a bundled `git_helper` server.
 - **Provider-agnostic** — one `LLMClient` abstraction, swappable with `--provider openai|groq`; the agent loop is identical across backends.
 
-## Install
+## Quickstart
+
+### Prerequisites
+
+- **Python 3.11+**
+- **[uv](https://docs.astral.sh/uv/)** (recommended) — or plain `pip`
+- **Docker**, installed and running — every `run_bash` command executes inside a container
+- An API key for **OpenAI** *or* **Groq**
+
+### 1. Clone and install
 
 ```bash
 git clone https://github.com/farisfarsan/mini-claude-code.git
 cd mini-claude-code
-uv sync   # or: pip install openai rich python-dotenv tiktoken
+uv sync                  # creates .venv and installs dependencies
+# no uv? → pip install openai rich python-dotenv tiktoken mcp
 ```
 
-Copy the env template and add your OpenAI API key:
+### 2. Add an API key
 
 ```bash
 cp .env.example .env
-# then edit .env and set OPENAI_API_KEY=sk-...
 ```
 
-Docker must be installed and running (used for bash sandboxing).
-
-## Usage
+Open `.env` and set **one** of these:
 
 ```bash
-uv run main.py                          # start a new session
-uv run main.py --provider groq          # use Groq instead of OpenAI
-uv run main.py --list-sessions          # show saved sessions
-uv run main.py --resume 20260608-092331 # resume a saved session
+OPENAI_API_KEY=sk-...    # OpenAI  (default provider)
+GROQ_API_KEY=gsk_...     # Groq    (run with --provider groq)
+```
+
+### 3. Run it
+
+```bash
+uv run main.py                   # uses whichever provider has a key
+uv run main.py --provider groq   # force Groq
+```
+
+At the `you >` prompt, type a request and press Enter. Try:
+
+```
+create a fizzbuzz.py and a test for it
+```
+
+Type `/plan` to toggle **plan mode** (propose → approve → execute), and `exit` to quit.
+
+### Other commands
+
+```bash
+uv run main.py --list-sessions       # list saved sessions
+uv run main.py --resume <session-id> # resume an earlier session
 ```
 
 ## Providers
@@ -210,4 +238,4 @@ I wanted to understand how agentic coding tools work without the abstraction lay
 
 ## Stack
 
-Python 3.11 · OpenAI API · Docker · rich · tiktoken
+Python 3.11 · OpenAI & Groq · Docker · MCP · rich · tiktoken
